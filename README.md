@@ -1,51 +1,43 @@
 # universityadmissions-api
 
-Python API wrapper and CLI for [UniversityAdmissions.se](https://www.universityadmissions.se) / [Antagning.se](https://www.antagning.se) public course and programme endpoints.
+Python API wrapper and CLI for [Antagning.se](https://www.antagning.se) and [UniversityAdmissions.se](https://www.universityadmissions.se) public course and programme endpoints.
 
-Models preserve the **exact website JSON field names** (e.g., `sokresultatItems`, `anmalningsalternativKod`, `titel`, `studietakt`) alongside **English aliases** (e.g., `.items`, `.application_option_code`, `.title`, `.study_pace`, `SokFilter.from_english(...)`).
+- Supports switching between **Antagning.se** (`antagning`, default), **UniversityAdmissions.se** (`universityadmissions`), or **both** (`both`).
+- Multi-site responses return JSON with `"svenska"` and `"english"` as the top-level tree entries.
+- Models preserve the **exact website JSON field names** (e.g., `sokresultatItems`, `anmalningsalternativKod`, `titel`, `studietakt`) alongside **English aliases** (e.g., `.items`, `.application_option_code`, `.title`, `.study_pace`, `SokFilter.from_english(...)`).
 
 ## CLI (`uvx`)
 
 Run directly with `uvx` without installing globally:
 
 ```powershell
-# Search all Lund University courses and programmes for Autumn 2027
-uvx --from C:\Users\monica\universityadmissions-api universityadmissions search --university "Lund University" --semester "Autumn 2027" --all
+# Default: searches Antagning.se ("svenska")
+uvx --from C:\Users\monica\universityadmissions-api ua search --university "Lund University" --semester "Autumn 2027" --all --json
 
-# Output exact website JSON or save to file
-uvx --from C:\Users\monica\universityadmissions-api universityadmissions search "machine learning" --masters --json
-uvx --from C:\Users\monica\universityadmissions-api universityadmissions search -u lu -s "Autumn 2027" --all -o lund_ht27.json
+# Search UniversityAdmissions.se ("english")
+uvx --from C:\Users\monica\universityadmissions-api ua search --site universityadmissions --university lu -s "Autumn 2027" --all --json
 
-# List reference catalogs
-uvx --from C:\Users\monica\universityadmissions-api universityadmissions semesters
-uvx --from C:\Users\monica\universityadmissions-api universityadmissions universities --query lund
-uvx --from C:\Users\monica\universityadmissions-api universityadmissions subjects --query computer
+# Search both portals ("svenska" and "english" top-level keys) and save to file
+uvx --from C:\Users\monica\universityadmissions-api ua search --site both --university lu -s "Autumn 2027" --all -o lund_ht27_both.json
 ```
 
 ## Python Usage
 
 ```python
-from universityadmissions import (
-    InstructionLanguage,
-    SokFilter,
-    SortOrder,
-    UniversityAdmissionsClient,
-)
+from universityadmissions import SearchSite, SokFilter, SortOrder, UniversityAdmissionsClient
 
 with UniversityAdmissionsClient() as client:
     semester = client.resolve_semester("Autumn 2027")
     lund = client.resolve_university("Lund University")
 
-    items = client.search_all(
+    # Search Antagning.se ("antagning", default), "universityadmissions", or "both"
+    result = client.search_sites(
         "",
+        site=SearchSite.BOTH,
         semester=semester.terminId,
-        filters=SokFilter.from_english(
-            universities=[lund.larosateKod],
-            language_of_instruction=InstructionLanguage.ENGLISH,
-        ),
+        filters=SokFilter.from_english(universities=[lund.larosateKod]),
         sort=SortOrder.NAME_ASC,
+        all_pages=True,
     )
-    for item in items:
-        course = item.offering
-        print(course.application_code, course.title, course.credits)
+    print(result.model_dump(exclude_none=True).keys())  # dict_keys(['svenska', 'english'])
 ```
