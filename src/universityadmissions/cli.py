@@ -1,4 +1,4 @@
-"""Typer CLI for searching UniversityAdmissions.se / Antagning.se courses and programmes."""
+"""Typer CLI for searching Antagning.se and UniversityAdmissions.se."""
 
 from __future__ import annotations
 
@@ -14,16 +14,17 @@ from rich.table import Table
 from universityadmissions.client import UniversityAdmissionsClient
 from universityadmissions.enums import (
     InstructionLanguage,
+    SearchSite,
     SiteLanguage,
     SortOrder,
     StudyPace,
 )
 from universityadmissions.exceptions import UniversityAdmissionsError
-from universityadmissions.models.search import SokFilter, SokResultatItem
+from universityadmissions.models.search import SokFilter, SokResponse
 
 app = typer.Typer(
     name="universityadmissions",
-    help="Search courses and programmes on UniversityAdmissions.se / Antagning.se.",
+    help="Search courses and programmes on Antagning.se and UniversityAdmissions.se.",
     no_args_is_help=True,
 )
 console = Console()
@@ -48,11 +49,35 @@ def _write_json_file(path: Path, data: Any) -> None:
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def _primary_language_for_site(site: SearchSite) -> SiteLanguage:
+    return SiteLanguage.EN if site == SearchSite.UNIVERSITYADMISSIONS else SiteLanguage.SV
+
+
+def _render_results_table(label: str, resp: SokResponse) -> None:
+    items = resp.sokresultatItems
+    table = Table(title=f"{label} ({len(items)} shown / {resp.totaltAntalTraffar} total)")
+    table.add_column("Code", style="cyan", no_wrap=True)
+    table.add_column("Type", no_wrap=True)
+    table.add_column("Credits", justify="right", no_wrap=True)
+    table.add_column("University")
+    table.add_column("Title", style="bold")
+    table.add_column("Status", no_wrap=True)
+
+    for item in items:
+        off = item.anmalningsalternativ
+        code = off.anmalningskod or off.anmalningsalternativKod
+        kind = "Programme" if off.program else "Course"
+        credits_str = f"{off.poang} {off.poangEnhet}".strip()
+        table.add_row(code, kind, credits_str, off.organisation, off.titel, item.status)
+
+    console.print(table)
+
+
 @app.command()
 def semesters(
     query: Annotated[str, typer.Option("--query", "-q", help="Filter by ID or name.")] = "",
-    lang: Annotated[SiteLanguage, typer.Option("--lang", help="Site language (en/sv).")] = (
-        SiteLanguage.EN
+    lang: Annotated[SiteLanguage, typer.Option("--lang", help="Site language (sv/en).")] = (
+        SiteLanguage.SV
     ),
     as_json: Annotated[bool, typer.Option("--json", help="Output exact website JSON.")] = False,
 ) -> None:
@@ -83,8 +108,8 @@ def semesters(
 @app.command()
 def universities(
     query: Annotated[str, typer.Option("--query", "-q", help="Filter by code or name.")] = "",
-    lang: Annotated[SiteLanguage, typer.Option("--lang", help="Site language (en/sv).")] = (
-        SiteLanguage.EN
+    lang: Annotated[SiteLanguage, typer.Option("--lang", help="Site language (sv/en).")] = (
+        SiteLanguage.SV
     ),
     as_json: Annotated[bool, typer.Option("--json", help="Output exact website JSON.")] = False,
 ) -> None:
@@ -112,8 +137,8 @@ def universities(
 @app.command()
 def degrees(
     query: Annotated[str, typer.Option("--query", "-q", help="Filter by code or name.")] = "",
-    lang: Annotated[SiteLanguage, typer.Option("--lang", help="Site language (en/sv).")] = (
-        SiteLanguage.EN
+    lang: Annotated[SiteLanguage, typer.Option("--lang", help="Site language (sv/en).")] = (
+        SiteLanguage.SV
     ),
     as_json: Annotated[bool, typer.Option("--json", help="Output exact website JSON.")] = False,
 ) -> None:
@@ -140,8 +165,8 @@ def degrees(
 @app.command()
 def subjects(
     query: Annotated[str, typer.Option("--query", "-q", help="Filter by code or name.")] = "",
-    lang: Annotated[SiteLanguage, typer.Option("--lang", help="Site language (en/sv).")] = (
-        SiteLanguage.EN
+    lang: Annotated[SiteLanguage, typer.Option("--lang", help="Site language (sv/en).")] = (
+        SiteLanguage.SV
     ),
     as_json: Annotated[bool, typer.Option("--json", help="Output exact website JSON.")] = False,
 ) -> None:
@@ -173,8 +198,8 @@ def suggest(
     semester: Annotated[
         str | None, typer.Option("--semester", "-s", help="Semester ID or name.")
     ] = None,
-    lang: Annotated[SiteLanguage, typer.Option("--lang", help="Site language (en/sv).")] = (
-        SiteLanguage.EN
+    lang: Annotated[SiteLanguage, typer.Option("--lang", help="Site language (sv/en).")] = (
+        SiteLanguage.SV
     ),
     as_json: Annotated[bool, typer.Option("--json", help="Output exact website JSON.")] = False,
 ) -> None:
@@ -202,6 +227,13 @@ def suggest(
 @app.command()
 def search(
     query: Annotated[str, typer.Argument(help="Free-text search query.")] = "",
+    site: Annotated[
+        SearchSite,
+        typer.Option(
+            "--site",
+            help="Portal to search: antagning (svenska), universityadmissions (english), or both.",
+        ),
+    ] = SearchSite.ANTAGNING,
     semester: Annotated[
         str | None, typer.Option("--semester", "-s", help="Semester ID ('30') or name.")
     ] = None,
@@ -248,17 +280,15 @@ def search(
     max_pages: Annotated[
         int | None, typer.Option("--max-pages", help="Maximum pages when using --all.")
     ] = None,
-    lang: Annotated[SiteLanguage, typer.Option("--lang", help="Site language (en/sv).")] = (
-        SiteLanguage.EN
-    ),
     as_json: Annotated[bool, typer.Option("--json", help="Output exact website JSON.")] = False,
     output: Annotated[
         Path | None, typer.Option("--output", "-o", help="Write exact JSON results to file.")
     ] = None,
 ) -> None:
-    """Search courses and programmes."""
+    """Search courses and programmes across Antagning.se, UniversityAdmissions.se, or both."""
+    primary_lang = _primary_language_for_site(site)
     try:
-        with _client_factory(lang) as client:
+        with _client_factory(primary_lang) as client:
             resolved_sem = client.resolve_semester(semester).terminId if semester else None
             resolved_unis = (
                 [client.resolve_university(u).larosateKod for u in university]
@@ -286,58 +316,41 @@ def search(
                 max_credits=max_credits,
             )
 
-            items: list[SokResultatItem]
-            if fetch_all:
-                items = client.search_all(
-                    query,
-                    semester=resolved_sem,
-                    filters=sokfilter,
-                    sort=sort,
-                    max_pages=max_pages,
-                )
-                total_hits = len(items)
-                payload_out: Any = [item.model_dump() for item in items]
-            else:
-                resp = client.search(
-                    query,
-                    semester=resolved_sem,
-                    filters=sokfilter,
-                    sort=sort,
-                    page=page,
-                    keep_pages=False,
-                )
-                items = resp.sokresultatItems
-                total_hits = resp.totaltAntalTraffar
-                payload_out = resp.model_dump()
+            multi_resp = client.search_sites(
+                query,
+                site=site,
+                semester=resolved_sem,
+                filters=sokfilter,
+                sort=sort,
+                page=None if fetch_all else page,
+                all_pages=fetch_all,
+                max_pages=max_pages,
+                keep_pages=False,
+            )
     except UniversityAdmissionsError as exc:
         err_console.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(code=1) from exc
 
+    payload_out = multi_resp.model_dump(exclude_none=True)
+
     if output is not None:
         _write_json_file(output, payload_out)
         if not as_json:
-            console.print(f"Wrote {len(items)} items to {output}")
+            total_items = sum(
+                len(resp.sokresultatItems)
+                for resp in (multi_resp.svenska, multi_resp.english)
+                if resp is not None
+            )
+            console.print(f"Wrote {total_items} items across {list(payload_out)} to {output}")
 
     if as_json:
         _print_json(payload_out)
         return
 
-    table = Table(title=f"Results ({len(items)} shown / {total_hits} total)")
-    table.add_column("Code", style="cyan", no_wrap=True)
-    table.add_column("Type", no_wrap=True)
-    table.add_column("Credits", justify="right", no_wrap=True)
-    table.add_column("University")
-    table.add_column("Title", style="bold")
-    table.add_column("Status", no_wrap=True)
-
-    for item in items:
-        off = item.anmalningsalternativ
-        code = off.anmalningskod or off.anmalningsalternativKod
-        kind = "Programme" if off.program else "Course"
-        credits_str = f"{off.poang} {off.poangEnhet}".strip()
-        table.add_row(code, kind, credits_str, off.organisation, off.titel, item.status)
-
-    console.print(table)
+    if multi_resp.svenska is not None:
+        _render_results_table("svenska (Antagning.se)", multi_resp.svenska)
+    if multi_resp.english is not None:
+        _render_results_table("english (UniversityAdmissions.se)", multi_resp.english)
 
 
 def main() -> None:
