@@ -38,3 +38,19 @@ class DecodeError(UniversityAdmissionsError):
         if detail:
             message = f"{message}: {detail}"
         super().__init__(message)
+
+
+class ResolutionError(UniversityAdmissionsError, ValueError):
+    """Raised when a human-readable lookup fails to uniquely match an item."""
+
+    def __init__(self, kind: str, query: str, candidates: list[str] | None = None) -> None:
+        self.kind = kind
+        self.query = query
+        self.candidates = candidates or []
+        if not self.candidates:
+            message = f"No {kind} matched {query!r}"
+        else:
+            preview = ", ".join(self.candidates[:8])
+            suffix = "..." if len(self.candidates) > 8 else ""
+            message = f"Ambiguous {kind} {query!r}; matches: {preview}{suffix}"
+        super().__init__(message)

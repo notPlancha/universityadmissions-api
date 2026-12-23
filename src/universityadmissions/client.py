@@ -11,13 +11,25 @@ import httpx
 
 from universityadmissions.enums import SiteLanguage, SortOrder
 from universityadmissions.exceptions import APIError, DecodeError, QueueItError
+from universityadmissions.helpers import (
+    match_amnen,
+    match_examina,
+    match_larosaten,
+    match_terminer,
+    resolve_examen,
+    resolve_larosate,
+    resolve_termin,
+)
 from universityadmissions.models.reference import (
     Amne,
     Antagningsomgang,
+    Examen,
     ExaminaResponse,
     Land,
+    Larosate,
     LarosatenResponse,
     SettingsResponse,
+    Termin,
     TerminerResponse,
 )
 from universityadmissions.models.search import (
@@ -334,6 +346,70 @@ class UniversityAdmissionsClient(_BaseUAClient):
         ):
             yield from page_resp.sokresultatItems
 
+    def search_all(
+        self,
+        query: str = "",
+        *,
+        semester: str | None = None,
+        filters: SokFilter | dict[str, Any] | None = None,
+        sort: SortOrder | str = SortOrder.RELEVANCE,
+        start_page: int = 1,
+        max_pages: int | None = None,
+    ) -> list[SokResultatItem]:
+        """Fetch all matching `SokResultatItem` entries across pages into a list."""
+        return list(
+            self.iter_search(
+                query,
+                semester=semester,
+                filters=filters,
+                sort=sort,
+                start_page=start_page,
+                max_pages=max_pages,
+            )
+        )
+
+    def find_terminer(self, query: str = "") -> list[Termin]:
+        """Return semesters matching a semester ID or description."""
+        return match_terminer(self.get_terminer().terminer, query)
+
+    find_semesters = find_terminer
+
+    def resolve_termin(self, query: str) -> Termin:
+        """Resolve a single semester by ID (`'30'`) or description (`'Autumn 2027'`)."""
+        return resolve_termin(self.get_terminer().terminer, query)
+
+    resolve_semester = resolve_termin
+
+    def find_larosaten(self, query: str = "") -> list[Larosate]:
+        """Return universities matching a code (`'lu'`) or name (`'Lund University'`)."""
+        return match_larosaten(self.get_larosaten().larosaten, query)
+
+    find_universities = find_larosaten
+
+    def resolve_larosate(self, query: str) -> Larosate:
+        """Resolve a single university by code or name."""
+        return resolve_larosate(self.get_larosaten().larosaten, query)
+
+    resolve_university = resolve_larosate
+
+    def find_examina(self, query: str = "") -> list[Examen]:
+        """Return degree types matching a code or name."""
+        return match_examina(self.get_examina().examina, query)
+
+    find_degrees = find_examina
+
+    def resolve_examen(self, query: str) -> Examen:
+        """Resolve a single degree type by code or name."""
+        return resolve_examen(self.get_examina().examina, query)
+
+    resolve_degree = resolve_examen
+
+    def find_amnen(self, query: str = "") -> list[Amne]:
+        """Return flattened subject nodes matching `query`."""
+        return match_amnen(self.get_amnen(), query)
+
+    find_subjects = find_amnen
+
 
 class AsyncUniversityAdmissionsClient(_BaseUAClient):
     """Asynchronous client matching UniversityAdmissions.se public JSON API endpoints."""
@@ -548,3 +624,68 @@ class AsyncUniversityAdmissionsClient(_BaseUAClient):
         ):
             for item in page_resp.sokresultatItems:
                 yield item
+
+    async def search_all(
+        self,
+        query: str = "",
+        *,
+        semester: str | None = None,
+        filters: SokFilter | dict[str, Any] | None = None,
+        sort: SortOrder | str = SortOrder.RELEVANCE,
+        start_page: int = 1,
+        max_pages: int | None = None,
+    ) -> list[SokResultatItem]:
+        """Fetch all matching `SokResultatItem` entries across pages into a list."""
+        return [
+            item
+            async for item in self.iter_search(
+                query,
+                semester=semester,
+                filters=filters,
+                sort=sort,
+                start_page=start_page,
+                max_pages=max_pages,
+            )
+        ]
+
+    async def find_terminer(self, query: str = "") -> list[Termin]:
+        """Return semesters matching a semester ID or description."""
+        return match_terminer((await self.get_terminer()).terminer, query)
+
+    find_semesters = find_terminer
+
+    async def resolve_termin(self, query: str) -> Termin:
+        """Resolve a single semester by ID (`'30'`) or description (`'Autumn 2027'`)."""
+        return resolve_termin((await self.get_terminer()).terminer, query)
+
+    resolve_semester = resolve_termin
+
+    async def find_larosaten(self, query: str = "") -> list[Larosate]:
+        """Return universities matching a code (`'lu'`) or name (`'Lund University'`)."""
+        return match_larosaten((await self.get_larosaten()).larosaten, query)
+
+    find_universities = find_larosaten
+
+    async def resolve_larosate(self, query: str) -> Larosate:
+        """Resolve a single university by code or name."""
+        return resolve_larosate((await self.get_larosaten()).larosaten, query)
+
+    resolve_university = resolve_larosate
+
+    async def find_examina(self, query: str = "") -> list[Examen]:
+        """Return degree types matching a code or name."""
+        return match_examina((await self.get_examina()).examina, query)
+
+    find_degrees = find_examina
+
+    async def resolve_examen(self, query: str) -> Examen:
+        """Resolve a single degree type by code or name."""
+        return resolve_examen((await self.get_examina()).examina, query)
+
+    resolve_degree = resolve_examen
+
+    async def find_amnen(self, query: str = "") -> list[Amne]:
+        """Return flattened subject nodes matching `query`."""
+        return match_amnen(await self.get_amnen(), query)
+
+    find_subjects = find_amnen

@@ -17,7 +17,18 @@ from universityadmissions.exceptions import (
     APIError,
     DecodeError,
     QueueItError,
+    ResolutionError,
     UniversityAdmissionsError,
+)
+from universityadmissions.helpers import (
+    flatten_amnen,
+    match_amnen,
+    match_examina,
+    match_larosaten,
+    match_terminer,
+    resolve_examen,
+    resolve_larosate,
+    resolve_termin,
 )
 from universityadmissions.models import (
     Amne,
@@ -60,6 +71,7 @@ __all__ = [
     "Larosate",
     "LarosatenResponse",
     "QueueItError",
+    "ResolutionError",
     "SettingsResponse",
     "SiteLanguage",
     "SokFilter",
@@ -79,4 +91,12 @@ __all__ = [
     "UniversityAdmissionsClient",
     "UniversityAdmissionsError",
     "__version__",
+    "flatten_amnen",
+    "match_amnen",
+    "match_examina",
+    "match_larosaten",
+    "match_terminer",
+    "resolve_examen",
+    "resolve_larosate",
+    "resolve_termin",
 ]
