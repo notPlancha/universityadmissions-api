@@ -13,7 +13,9 @@ from universityadmissions import (
     APIError,
     AsyncUniversityAdmissionsClient,
     DecodeError,
+    MultiSiteSokResponse,
     QueueItError,
+    SearchSite,
     SiteLanguage,
     SokFilter,
     UniversityAdmissionsClient,
@@ -232,3 +234,72 @@ def test_error_handling() -> None:
 
         with pytest.raises(QueueItError):
             client.get_examina()
+
+
+def test_multi_site_search_default_and_both() -> None:
+    seen_urls: list[str] = []
+
+    def multi_handler(request: httpx.Request) -> httpx.Response:
+        seen_urls.append(str(request.url))
+        if request.url.path.endswith("/api/sok"):
+            is_sv = "/se/" in request.url.path
+            title = "Svensk kurs" if is_sv else "English course"
+            return httpx.Response(
+                200,
+                text=_xssi_json(
+                    {
+                        "sokresultatItems": [_sample_item("10001", title)],
+                        "totaltAntalTraffar": 1,
+                        "termin": "30",
+                        "antalValdaFilter": 0,
+                    }
+                ),
+            )
+        return httpx.Response(404)
+
+    assert SearchSite.normalize("antign") == SearchSite.ANTAGNING
+    assert SearchSite.normalize("universityadmissions") == SearchSite.UNIVERSITYADMISSIONS
+    assert SearchSite.normalize("both") == SearchSite.BOTH
+
+    transport = httpx.MockTransport(multi_handler)
+    with (
+        httpx.Client(transport=transport) as raw_client,
+        UniversityAdmissionsClient(http_client=raw_client) as client,
+    ):
+        assert client.language == SiteLanguage.SV
+
+        # Default site = Antagning ("svenska")
+        default_res = client.search_sites("python")
+        assert isinstance(default_res, MultiSiteSokResponse)
+        dumped_default = default_res.model_dump(exclude_none=True)
+        assert list(dumped_default.keys()) == ["svenska"]
+        assert dumped_default["svenska"]["sokresultatItems"][0]["anmalningsalternativ"][
+            "titel"
+        ] == ("Svensk kurs")
+
+        # English only
+        en_res = client.search_sites("python", site=SearchSite.UNIVERSITYADMISSIONS)
+        dumped_en = en_res.model_dump(exclude_none=True)
+        assert list(dumped_en.keys()) == ["english"]
+        assert dumped_en["english"]["sokresultatItems"][0]["anmalningsalternativ"]["titel"] == (
+            "English course"
+        )
+
+        # Both sites with all_pages=True
+        both_res = client.search_sites("python", site="both", all_pages=True)
+        dumped_both = both_res.model_dump(exclude_none=True)
+        assert set(dumped_both.keys()) == {"svenska", "english"}
+
+    async def run_async() -> None:
+        async_transport = httpx.MockTransport(multi_handler)
+        async with (
+            httpx.AsyncClient(transport=async_transport) as raw_async,
+            AsyncUniversityAdmissionsClient(http_client=raw_async) as aclient,
+        ):
+            res = await aclient.search_sites("python", site=SearchSite.BOTH, all_pages=True)
+            assert res.svenska is not None
+            assert res.english is not None
+            assert res.svenska.items[0].offering.title == "Svensk kurs"
+            assert res.english.items[0].offering.title == "English course"
+
+    asyncio.run(run_async())

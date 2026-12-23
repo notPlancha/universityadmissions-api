@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from universityadmissions import (
+    SearchSite,
     SiteLanguage,
     SokFilter,
     SortOrder,
@@ -47,3 +48,14 @@ def test_live_reference_and_search() -> None:
         assert first.title
         assert first.university
         assert first.application_code
+
+        both = client.search_sites(
+            "",
+            site=SearchSite.BOTH,
+            semester="30",
+            filters=SokFilter.from_english(universities=["lu"]),
+        )
+        assert both.svenska is not None
+        assert both.english is not None
+        assert both.svenska.total_hits > 0
+        assert both.english.total_hits > 0

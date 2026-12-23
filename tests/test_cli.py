@@ -23,7 +23,9 @@ def _xssi(data: Any) -> str:
 
 def _mock_cli_handler(request: httpx.Request) -> httpx.Response:
     path = request.url.path
+    is_sv = "/se/" in path
     if path.endswith("/api/sok/terminer"):
+        desc = "Hösten 2027" if is_sv else "Autumn 2027"
         return httpx.Response(
             200,
             text=_xssi(
@@ -31,7 +33,7 @@ def _mock_cli_handler(request: httpx.Request) -> httpx.Response:
                     "terminer": [
                         {
                             "terminId": "30",
-                            "beskrivning": "Autumn 2027",
+                            "beskrivning": desc,
                             "kalenderAr": 2027,
                             "period1": 4,
                             "period2": 5,
@@ -42,13 +44,15 @@ def _mock_cli_handler(request: httpx.Request) -> httpx.Response:
             ),
         )
     if path.endswith("/api/sok/larosaten"):
+        jth_name = "Johannelunds teologiska högskola" if is_sv else "Johannelund School of Theology"
+        lund_name = "Lunds universitet" if is_sv else "Lund University"
         return httpx.Response(
             200,
             text=_xssi(
                 {
                     "larosaten": [
-                        {"larosate": "Johannelund School of Theology", "larosateKod": "jth"},
-                        {"larosate": "Lund University", "larosateKod": "lu"},
+                        {"larosate": jth_name, "larosateKod": "jth"},
+                        {"larosate": lund_name, "larosateKod": "lu"},
                     ]
                 }
             ),
@@ -72,6 +76,11 @@ def _mock_cli_handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         assert body["termin"] == "30"
         assert body["sokfilter"]["larosaten"] == ["lu"]
+        title = (
+            "Kandidatprogram i ekonomi och samhälle"
+            if is_sv
+            else "Bachelor Programme in Economy and Society"
+        )
         return httpx.Response(
             200,
             text=_xssi(
@@ -85,11 +94,11 @@ def _mock_cli_handler(request: httpx.Request) -> httpx.Response:
                             "anmalningsalternativ": {
                                 "anmalningsalternativKod": "80400",
                                 "antagningsomgangKod": "IKHT27",
-                                "titel": "Bachelor Programme in Economy and Society",
+                                "titel": title,
                                 "poang": "180.0",
                                 "poangEnhet": "hp",
                                 "organisationKod": "LU",
-                                "organisation": "Lund University",
+                                "organisation": "Lunds universitet" if is_sv else "Lund University",
                                 "program": True,
                                 "anmalningskod": "IKHT27-LU-80400",
                             },
@@ -138,6 +147,7 @@ def test_cli_reference_commands(mock_cli: None) -> None:
 
 def test_cli_search_all_and_output(mock_cli: None, tmp_path: Path) -> None:
     out_file = tmp_path / "lund.json"
+    # Default site is antagning ("svenska"), even with English semester/university names
     res = runner.invoke(
         cli.app,
         [
@@ -154,9 +164,35 @@ def test_cli_search_all_and_output(mock_cli: None, tmp_path: Path) -> None:
     )
     assert res.exit_code == 0
     parsed = json.loads(res.stdout)
-    assert len(parsed) == 1
-    assert parsed[0]["anmalningsalternativ"]["anmalningskod"] == "IKHT27-LU-80400"
+    assert list(parsed.keys()) == ["svenska"]
+    assert parsed["svenska"]["sokresultatItems"][0]["anmalningsalternativ"]["anmalningskod"] == (
+        "IKHT27-LU-80400"
+    )
     assert json.loads(out_file.read_text(encoding="utf-8")) == parsed
+
+    # --site both returns both "svenska" and "english" top-level keys
+    res_both = runner.invoke(
+        cli.app,
+        [
+            "search",
+            "--site",
+            "both",
+            "--university",
+            "lu",
+            "--semester",
+            "30",
+            "--json",
+        ],
+    )
+    assert res_both.exit_code == 0
+    parsed_both = json.loads(res_both.stdout)
+    assert set(parsed_both.keys()) == {"svenska", "english"}
+    assert parsed_both["svenska"]["sokresultatItems"][0]["anmalningsalternativ"]["titel"] == (
+        "Kandidatprogram i ekonomi och samhälle"
+    )
+    assert parsed_both["english"]["sokresultatItems"][0]["anmalningsalternativ"]["titel"] == (
+        "Bachelor Programme in Economy and Society"
+    )
 
 
 def test_cli_unknown_university_exits_nonzero(mock_cli: None) -> None:
