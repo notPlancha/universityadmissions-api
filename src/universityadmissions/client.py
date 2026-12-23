@@ -1,7 +1,8 @@
-"""Synchronous and asynchronous HTTP clients for UniversityAdmissions.se / Antagning.se."""
+"""Synchronous and asynchronous HTTP clients for Antagning.se / UniversityAdmissions.se."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from collections.abc import AsyncIterator, Iterator
@@ -9,8 +10,13 @@ from typing import Any, Self
 
 import httpx
 
-from universityadmissions.enums import SiteLanguage, SortOrder
-from universityadmissions.exceptions import APIError, DecodeError, QueueItError
+from universityadmissions.enums import SearchSite, SiteLanguage, SortOrder
+from universityadmissions.exceptions import (
+    APIError,
+    DecodeError,
+    QueueItError,
+    ResolutionError,
+)
 from universityadmissions.helpers import (
     match_amnen,
     match_examina,
@@ -33,6 +39,7 @@ from universityadmissions.models.reference import (
     TerminerResponse,
 )
 from universityadmissions.models.search import (
+    MultiSiteSokResponse,
     SokFilter,
     SokForslagRequest,
     SokForslagResponse,
@@ -60,19 +67,24 @@ class _BaseUAClient:
     def __init__(
         self,
         *,
-        language: SiteLanguage | str = SiteLanguage.EN,
+        language: SiteLanguage | str = SiteLanguage.SV,
         base_url: str | None = None,
         prefix: str | None = None,
         timeout: float = 30.0,
     ) -> None:
         self.language = SiteLanguage(language)
-        self.base_url = (base_url or DEFAULT_BASE_URLS[self.language]).rstrip("/")
-        self.prefix = (prefix or DEFAULT_PREFIXES[self.language]).strip("/")
+        self._custom_base_url = base_url.rstrip("/") if base_url else None
+        self._custom_prefix = prefix.strip("/") if prefix else None
+        self.base_url = self._custom_base_url or DEFAULT_BASE_URLS[self.language]
+        self.prefix = self._custom_prefix or DEFAULT_PREFIXES[self.language]
         self.timeout = timeout
 
-    def _api_url(self, path: str) -> str:
+    def _api_url(self, path: str, language: SiteLanguage | None = None) -> str:
+        target_lang = language or self.language
+        base = self._custom_base_url or DEFAULT_BASE_URLS[target_lang]
+        prefix = self._custom_prefix or DEFAULT_PREFIXES[target_lang]
         clean = path.lstrip("/")
-        return f"{self.base_url}/{self.prefix}/api/{clean}"
+        return f"{base}/{prefix}/api/{clean}"
 
     @staticmethod
     def _strip_xssi(text: str) -> str:
@@ -89,6 +101,32 @@ class _BaseUAClient:
             return json.loads(cleaned)
         except json.JSONDecodeError as exc:
             raise DecodeError(final_url, str(exc)) from exc
+
+    @staticmethod
+    def _target_languages(site: SearchSite | str) -> list[SiteLanguage]:
+        normalized = SearchSite.normalize(site)
+        if normalized == SearchSite.ANTAGNING:
+            return [SiteLanguage.SV]
+        if normalized == SearchSite.UNIVERSITYADMISSIONS:
+            return [SiteLanguage.EN]
+        return [SiteLanguage.SV, SiteLanguage.EN]
+
+    @staticmethod
+    def _sibling_language(language: SiteLanguage) -> SiteLanguage:
+        return SiteLanguage.EN if language == SiteLanguage.SV else SiteLanguage.SV
+
+    @staticmethod
+    def _merge_pages(pages: list[SokResponse]) -> SokResponse:
+        if not pages:
+            return SokResponse()
+        first = pages[0]
+        all_items = [item for p in pages for item in p.sokresultatItems]
+        return SokResponse(
+            sokresultatItems=all_items,
+            totaltAntalTraffar=first.totaltAntalTraffar,
+            termin=first.termin,
+            antalValdaFilter=first.antalValdaFilter,
+        )
 
     @staticmethod
     def _build_sok_request(
@@ -136,12 +174,12 @@ class _BaseUAClient:
 
 
 class UniversityAdmissionsClient(_BaseUAClient):
-    """Synchronous client matching UniversityAdmissions.se public JSON API endpoints."""
+    """Synchronous client matching Antagning.se / UniversityAdmissions.se public JSON API."""
 
     def __init__(
         self,
         *,
-        language: SiteLanguage | str = SiteLanguage.EN,
+        language: SiteLanguage | str = SiteLanguage.SV,
         base_url: str | None = None,
         prefix: str | None = None,
         timeout: float = 30.0,
@@ -168,49 +206,62 @@ class UniversityAdmissionsClient(_BaseUAClient):
         path: str,
         *,
         json_body: dict[str, Any] | None = None,
+        language: SiteLanguage | None = None,
     ) -> Any:
-        response = self._client.request(method, self._api_url(path), json=json_body)
+        response = self._client.request(
+            method, self._api_url(path, language=language), json=json_body
+        )
         return self._decode_json(response)
 
-    def get_settings(self) -> SettingsResponse:
+    def get_settings(self, *, language: SiteLanguage | None = None) -> SettingsResponse:
         """Fetch global application settings (`GET /api/settings`)."""
-        return SettingsResponse.model_validate(self._request_json("GET", "settings"))
+        return SettingsResponse.model_validate(
+            self._request_json("GET", "settings", language=language)
+        )
 
-    def get_terminer(self) -> TerminerResponse:
+    def get_terminer(self, *, language: SiteLanguage | None = None) -> TerminerResponse:
         """Fetch available semesters and default semester (`GET /api/sok/terminer`)."""
-        return TerminerResponse.model_validate(self._request_json("GET", "sok/terminer"))
+        return TerminerResponse.model_validate(
+            self._request_json("GET", "sok/terminer", language=language)
+        )
 
     get_semesters = get_terminer
 
-    def get_larosaten(self) -> LarosatenResponse:
+    def get_larosaten(self, *, language: SiteLanguage | None = None) -> LarosatenResponse:
         """Fetch all Swedish universities/institutions (`GET /api/sok/larosaten`)."""
-        return LarosatenResponse.model_validate(self._request_json("GET", "sok/larosaten"))
+        return LarosatenResponse.model_validate(
+            self._request_json("GET", "sok/larosaten", language=language)
+        )
 
     get_universities = get_larosaten
 
-    def get_examina(self) -> ExaminaResponse:
+    def get_examina(self, *, language: SiteLanguage | None = None) -> ExaminaResponse:
         """Fetch all degree types (`GET /api/sok/examina`)."""
-        return ExaminaResponse.model_validate(self._request_json("GET", "sok/examina"))
+        return ExaminaResponse.model_validate(
+            self._request_json("GET", "sok/examina", language=language)
+        )
 
     get_degrees = get_examina
 
-    def get_amnen(self) -> list[Amne]:
+    def get_amnen(self, *, language: SiteLanguage | None = None) -> list[Amne]:
         """Fetch the hierarchical subject tree (`GET /api/sok/amnen`)."""
-        raw = self._request_json("GET", "sok/amnen")
+        raw = self._request_json("GET", "sok/amnen", language=language)
         return [Amne.model_validate(item) for item in raw]
 
     get_subjects = get_amnen
 
-    def get_antagningsomgangar(self) -> list[Antagningsomgang]:
+    def get_antagningsomgangar(
+        self, *, language: SiteLanguage | None = None
+    ) -> list[Antagningsomgang]:
         """Fetch admission rounds metadata (`GET /api/data/antagningsomgangar`)."""
-        raw = self._request_json("GET", "data/antagningsomgangar")
+        raw = self._request_json("GET", "data/antagningsomgangar", language=language)
         return [Antagningsomgang.model_validate(item) for item in raw]
 
     get_admission_rounds = get_antagningsomgangar
 
-    def get_lander(self) -> list[Land]:
+    def get_lander(self, *, language: SiteLanguage | None = None) -> list[Land]:
         """Fetch ISO countries list (`GET /api/data/lander/iso`)."""
-        raw = self._request_json("GET", "data/lander/iso")
+        raw = self._request_json("GET", "data/lander/iso", language=language)
         return [Land.model_validate(item) for item in raw]
 
     get_countries = get_lander
@@ -248,6 +299,7 @@ class UniversityAdmissionsClient(_BaseUAClient):
         fetched_pages: int | None = None,
         keep_pages: bool = True,
         request: SokRequest | None = None,
+        language: SiteLanguage | None = None,
     ) -> SokResponse:
         """Search courses and programmes (`POST /api/sok`)."""
         payload = self._build_sok_request(
@@ -260,7 +312,9 @@ class UniversityAdmissionsClient(_BaseUAClient):
             keep_pages=keep_pages,
             request=request,
         )
-        return SokResponse.model_validate(self._request_json("POST", "sok", json_body=payload))
+        return SokResponse.model_validate(
+            self._request_json("POST", "sok", json_body=payload, language=language)
+        )
 
     search = sok
 
@@ -275,6 +329,7 @@ class UniversityAdmissionsClient(_BaseUAClient):
         fetched_pages: int | None = None,
         keep_pages: bool = True,
         request: SokRequest | None = None,
+        language: SiteLanguage | None = None,
     ) -> SokResponse:
         """Call the public search variant (`POST /api/sok/publik`)."""
         payload = self._build_sok_request(
@@ -288,7 +343,7 @@ class UniversityAdmissionsClient(_BaseUAClient):
             request=request,
         )
         return SokResponse.model_validate(
-            self._request_json("POST", "sok/publik", json_body=payload)
+            self._request_json("POST", "sok/publik", json_body=payload, language=language)
         )
 
     search_public = sok_publik
@@ -302,6 +357,7 @@ class UniversityAdmissionsClient(_BaseUAClient):
         sort: SortOrder | str = SortOrder.RELEVANCE,
         start_page: int = 1,
         max_pages: int | None = None,
+        language: SiteLanguage | None = None,
     ) -> Iterator[SokResponse]:
         """Yield `SokResponse` pages sequentially until all results are retrieved."""
         current_page = start_page
@@ -314,6 +370,7 @@ class UniversityAdmissionsClient(_BaseUAClient):
                 sort=sort,
                 page=current_page,
                 keep_pages=False,
+                language=language,
             )
             yield resp
             fetched += 1
@@ -334,6 +391,7 @@ class UniversityAdmissionsClient(_BaseUAClient):
         sort: SortOrder | str = SortOrder.RELEVANCE,
         start_page: int = 1,
         max_pages: int | None = None,
+        language: SiteLanguage | None = None,
     ) -> Iterator[SokResultatItem]:
         """Yield individual `SokResultatItem` entries across all matching pages."""
         for page_resp in self.iter_search_pages(
@@ -343,6 +401,7 @@ class UniversityAdmissionsClient(_BaseUAClient):
             sort=sort,
             start_page=start_page,
             max_pages=max_pages,
+            language=language,
         ):
             yield from page_resp.sokresultatItems
 
@@ -355,6 +414,7 @@ class UniversityAdmissionsClient(_BaseUAClient):
         sort: SortOrder | str = SortOrder.RELEVANCE,
         start_page: int = 1,
         max_pages: int | None = None,
+        language: SiteLanguage | None = None,
     ) -> list[SokResultatItem]:
         """Fetch all matching `SokResultatItem` entries across pages into a list."""
         return list(
@@ -365,59 +425,142 @@ class UniversityAdmissionsClient(_BaseUAClient):
                 sort=sort,
                 start_page=start_page,
                 max_pages=max_pages,
+                language=language,
             )
         )
 
-    def find_terminer(self, query: str = "") -> list[Termin]:
+    def search_sites(
+        self,
+        query: str = "",
+        *,
+        site: SearchSite | str = SearchSite.ANTAGNING,
+        semester: str | None = None,
+        filters: SokFilter | dict[str, Any] | None = None,
+        sort: SortOrder | str = SortOrder.RELEVANCE,
+        page: int | None = None,
+        all_pages: bool = False,
+        max_pages: int | None = None,
+        keep_pages: bool = True,
+        request: SokRequest | None = None,
+    ) -> MultiSiteSokResponse:
+        """Search Antagning.se (`svenska`), UniversityAdmissions.se (`english`), or both."""
+        results: dict[str, SokResponse] = {}
+        for target in self._target_languages(site):
+            key = "svenska" if target == SiteLanguage.SV else "english"
+            if all_pages:
+                pages = list(
+                    self.iter_search_pages(
+                        query,
+                        semester=semester,
+                        filters=filters,
+                        sort=sort,
+                        start_page=page or 1,
+                        max_pages=max_pages,
+                        language=target,
+                    )
+                )
+                results[key] = self._merge_pages(pages)
+            else:
+                results[key] = self.sok(
+                    query,
+                    semester=semester,
+                    filters=filters,
+                    sort=sort,
+                    page=page,
+                    keep_pages=keep_pages,
+                    request=request,
+                    language=target,
+                )
+        return MultiSiteSokResponse.model_validate(results)
+
+    sok_sites = search_sites
+
+    def find_terminer(
+        self, query: str = "", *, language: SiteLanguage | None = None
+    ) -> list[Termin]:
         """Return semesters matching a semester ID or description."""
-        return match_terminer(self.get_terminer().terminer, query)
+        return match_terminer(self.get_terminer(language=language).terminer, query)
 
     find_semesters = find_terminer
 
-    def resolve_termin(self, query: str) -> Termin:
-        """Resolve a single semester by ID (`'30'`) or description (`'Autumn 2027'`)."""
-        return resolve_termin(self.get_terminer().terminer, query)
+    def resolve_termin(
+        self, query: str, *, language: SiteLanguage | None = None, fallback_other: bool = True
+    ) -> Termin:
+        """Resolve a semester by ID or description, optionally falling back to the sibling site."""
+        primary = language or self.language
+        try:
+            return resolve_termin(self.get_terminer(language=primary).terminer, query)
+        except ResolutionError:
+            if not fallback_other:
+                raise
+            return resolve_termin(
+                self.get_terminer(language=self._sibling_language(primary)).terminer, query
+            )
 
     resolve_semester = resolve_termin
 
-    def find_larosaten(self, query: str = "") -> list[Larosate]:
+    def find_larosaten(
+        self, query: str = "", *, language: SiteLanguage | None = None
+    ) -> list[Larosate]:
         """Return universities matching a code (`'lu'`) or name (`'Lund University'`)."""
-        return match_larosaten(self.get_larosaten().larosaten, query)
+        return match_larosaten(self.get_larosaten(language=language).larosaten, query)
 
     find_universities = find_larosaten
 
-    def resolve_larosate(self, query: str) -> Larosate:
-        """Resolve a single university by code or name."""
-        return resolve_larosate(self.get_larosaten().larosaten, query)
+    def resolve_larosate(
+        self, query: str, *, language: SiteLanguage | None = None, fallback_other: bool = True
+    ) -> Larosate:
+        """Resolve a university by code or name, optionally falling back to the sibling site."""
+        primary = language or self.language
+        try:
+            return resolve_larosate(self.get_larosaten(language=primary).larosaten, query)
+        except ResolutionError:
+            if not fallback_other:
+                raise
+            return resolve_larosate(
+                self.get_larosaten(language=self._sibling_language(primary)).larosaten, query
+            )
 
     resolve_university = resolve_larosate
 
-    def find_examina(self, query: str = "") -> list[Examen]:
+    def find_examina(
+        self, query: str = "", *, language: SiteLanguage | None = None
+    ) -> list[Examen]:
         """Return degree types matching a code or name."""
-        return match_examina(self.get_examina().examina, query)
+        return match_examina(self.get_examina(language=language).examina, query)
 
     find_degrees = find_examina
 
-    def resolve_examen(self, query: str) -> Examen:
-        """Resolve a single degree type by code or name."""
-        return resolve_examen(self.get_examina().examina, query)
+    def resolve_examen(
+        self, query: str, *, language: SiteLanguage | None = None, fallback_other: bool = True
+    ) -> Examen:
+        """Resolve a degree type by code or name, optionally falling back to the sibling site."""
+        primary = language or self.language
+        try:
+            return resolve_examen(self.get_examina(language=primary).examina, query)
+        except ResolutionError:
+            if not fallback_other:
+                raise
+            return resolve_examen(
+                self.get_examina(language=self._sibling_language(primary)).examina, query
+            )
 
     resolve_degree = resolve_examen
 
-    def find_amnen(self, query: str = "") -> list[Amne]:
+    def find_amnen(self, query: str = "", *, language: SiteLanguage | None = None) -> list[Amne]:
         """Return flattened subject nodes matching `query`."""
-        return match_amnen(self.get_amnen(), query)
+        return match_amnen(self.get_amnen(language=language), query)
 
     find_subjects = find_amnen
 
 
 class AsyncUniversityAdmissionsClient(_BaseUAClient):
-    """Asynchronous client matching UniversityAdmissions.se public JSON API endpoints."""
+    """Asynchronous client matching Antagning.se / UniversityAdmissions.se public JSON API."""
 
     def __init__(
         self,
         *,
-        language: SiteLanguage | str = SiteLanguage.EN,
+        language: SiteLanguage | str = SiteLanguage.SV,
         base_url: str | None = None,
         prefix: str | None = None,
         timeout: float = 30.0,
@@ -444,49 +587,62 @@ class AsyncUniversityAdmissionsClient(_BaseUAClient):
         path: str,
         *,
         json_body: dict[str, Any] | None = None,
+        language: SiteLanguage | None = None,
     ) -> Any:
-        response = await self._client.request(method, self._api_url(path), json=json_body)
+        response = await self._client.request(
+            method, self._api_url(path, language=language), json=json_body
+        )
         return self._decode_json(response)
 
-    async def get_settings(self) -> SettingsResponse:
+    async def get_settings(self, *, language: SiteLanguage | None = None) -> SettingsResponse:
         """Fetch global application settings (`GET /api/settings`)."""
-        return SettingsResponse.model_validate(await self._request_json("GET", "settings"))
+        return SettingsResponse.model_validate(
+            await self._request_json("GET", "settings", language=language)
+        )
 
-    async def get_terminer(self) -> TerminerResponse:
+    async def get_terminer(self, *, language: SiteLanguage | None = None) -> TerminerResponse:
         """Fetch available semesters and default semester (`GET /api/sok/terminer`)."""
-        return TerminerResponse.model_validate(await self._request_json("GET", "sok/terminer"))
+        return TerminerResponse.model_validate(
+            await self._request_json("GET", "sok/terminer", language=language)
+        )
 
     get_semesters = get_terminer
 
-    async def get_larosaten(self) -> LarosatenResponse:
+    async def get_larosaten(self, *, language: SiteLanguage | None = None) -> LarosatenResponse:
         """Fetch all Swedish universities/institutions (`GET /api/sok/larosaten`)."""
-        return LarosatenResponse.model_validate(await self._request_json("GET", "sok/larosaten"))
+        return LarosatenResponse.model_validate(
+            await self._request_json("GET", "sok/larosaten", language=language)
+        )
 
     get_universities = get_larosaten
 
-    async def get_examina(self) -> ExaminaResponse:
+    async def get_examina(self, *, language: SiteLanguage | None = None) -> ExaminaResponse:
         """Fetch all degree types (`GET /api/sok/examina`)."""
-        return ExaminaResponse.model_validate(await self._request_json("GET", "sok/examina"))
+        return ExaminaResponse.model_validate(
+            await self._request_json("GET", "sok/examina", language=language)
+        )
 
     get_degrees = get_examina
 
-    async def get_amnen(self) -> list[Amne]:
+    async def get_amnen(self, *, language: SiteLanguage | None = None) -> list[Amne]:
         """Fetch the hierarchical subject tree (`GET /api/sok/amnen`)."""
-        raw = await self._request_json("GET", "sok/amnen")
+        raw = await self._request_json("GET", "sok/amnen", language=language)
         return [Amne.model_validate(item) for item in raw]
 
     get_subjects = get_amnen
 
-    async def get_antagningsomgangar(self) -> list[Antagningsomgang]:
+    async def get_antagningsomgangar(
+        self, *, language: SiteLanguage | None = None
+    ) -> list[Antagningsomgang]:
         """Fetch admission rounds metadata (`GET /api/data/antagningsomgangar`)."""
-        raw = await self._request_json("GET", "data/antagningsomgangar")
+        raw = await self._request_json("GET", "data/antagningsomgangar", language=language)
         return [Antagningsomgang.model_validate(item) for item in raw]
 
     get_admission_rounds = get_antagningsomgangar
 
-    async def get_lander(self) -> list[Land]:
+    async def get_lander(self, *, language: SiteLanguage | None = None) -> list[Land]:
         """Fetch ISO countries list (`GET /api/data/lander/iso`)."""
-        raw = await self._request_json("GET", "data/lander/iso")
+        raw = await self._request_json("GET", "data/lander/iso", language=language)
         return [Land.model_validate(item) for item in raw]
 
     get_countries = get_lander
@@ -524,6 +680,7 @@ class AsyncUniversityAdmissionsClient(_BaseUAClient):
         fetched_pages: int | None = None,
         keep_pages: bool = True,
         request: SokRequest | None = None,
+        language: SiteLanguage | None = None,
     ) -> SokResponse:
         """Search courses and programmes (`POST /api/sok`)."""
         payload = self._build_sok_request(
@@ -537,7 +694,7 @@ class AsyncUniversityAdmissionsClient(_BaseUAClient):
             request=request,
         )
         return SokResponse.model_validate(
-            await self._request_json("POST", "sok", json_body=payload)
+            await self._request_json("POST", "sok", json_body=payload, language=language)
         )
 
     search = sok
@@ -553,6 +710,7 @@ class AsyncUniversityAdmissionsClient(_BaseUAClient):
         fetched_pages: int | None = None,
         keep_pages: bool = True,
         request: SokRequest | None = None,
+        language: SiteLanguage | None = None,
     ) -> SokResponse:
         """Call the public search variant (`POST /api/sok/publik`)."""
         payload = self._build_sok_request(
@@ -566,7 +724,7 @@ class AsyncUniversityAdmissionsClient(_BaseUAClient):
             request=request,
         )
         return SokResponse.model_validate(
-            await self._request_json("POST", "sok/publik", json_body=payload)
+            await self._request_json("POST", "sok/publik", json_body=payload, language=language)
         )
 
     search_public = sok_publik
@@ -580,6 +738,7 @@ class AsyncUniversityAdmissionsClient(_BaseUAClient):
         sort: SortOrder | str = SortOrder.RELEVANCE,
         start_page: int = 1,
         max_pages: int | None = None,
+        language: SiteLanguage | None = None,
     ) -> AsyncIterator[SokResponse]:
         """Yield `SokResponse` pages sequentially until all results are retrieved."""
         current_page = start_page
@@ -592,6 +751,7 @@ class AsyncUniversityAdmissionsClient(_BaseUAClient):
                 sort=sort,
                 page=current_page,
                 keep_pages=False,
+                language=language,
             )
             yield resp
             fetched += 1
@@ -612,6 +772,7 @@ class AsyncUniversityAdmissionsClient(_BaseUAClient):
         sort: SortOrder | str = SortOrder.RELEVANCE,
         start_page: int = 1,
         max_pages: int | None = None,
+        language: SiteLanguage | None = None,
     ) -> AsyncIterator[SokResultatItem]:
         """Yield individual `SokResultatItem` entries across all matching pages."""
         async for page_resp in self.iter_search_pages(
@@ -621,6 +782,7 @@ class AsyncUniversityAdmissionsClient(_BaseUAClient):
             sort=sort,
             start_page=start_page,
             max_pages=max_pages,
+            language=language,
         ):
             for item in page_resp.sokresultatItems:
                 yield item
@@ -634,6 +796,7 @@ class AsyncUniversityAdmissionsClient(_BaseUAClient):
         sort: SortOrder | str = SortOrder.RELEVANCE,
         start_page: int = 1,
         max_pages: int | None = None,
+        language: SiteLanguage | None = None,
     ) -> list[SokResultatItem]:
         """Fetch all matching `SokResultatItem` entries across pages into a list."""
         return [
@@ -645,47 +808,167 @@ class AsyncUniversityAdmissionsClient(_BaseUAClient):
                 sort=sort,
                 start_page=start_page,
                 max_pages=max_pages,
+                language=language,
             )
         ]
 
-    async def find_terminer(self, query: str = "") -> list[Termin]:
+    async def _fetch_site_response(
+        self,
+        target: SiteLanguage,
+        *,
+        query: str,
+        semester: str | None,
+        filters: SokFilter | dict[str, Any] | None,
+        sort: SortOrder | str,
+        page: int | None,
+        all_pages: bool,
+        max_pages: int | None,
+        keep_pages: bool,
+        request: SokRequest | None,
+    ) -> tuple[str, SokResponse]:
+        key = "svenska" if target == SiteLanguage.SV else "english"
+        if all_pages:
+            pages = [
+                p
+                async for p in self.iter_search_pages(
+                    query,
+                    semester=semester,
+                    filters=filters,
+                    sort=sort,
+                    start_page=page or 1,
+                    max_pages=max_pages,
+                    language=target,
+                )
+            ]
+            return key, self._merge_pages(pages)
+        resp = await self.sok(
+            query,
+            semester=semester,
+            filters=filters,
+            sort=sort,
+            page=page,
+            keep_pages=keep_pages,
+            request=request,
+            language=target,
+        )
+        return key, resp
+
+    async def search_sites(
+        self,
+        query: str = "",
+        *,
+        site: SearchSite | str = SearchSite.ANTAGNING,
+        semester: str | None = None,
+        filters: SokFilter | dict[str, Any] | None = None,
+        sort: SortOrder | str = SortOrder.RELEVANCE,
+        page: int | None = None,
+        all_pages: bool = False,
+        max_pages: int | None = None,
+        keep_pages: bool = True,
+        request: SokRequest | None = None,
+    ) -> MultiSiteSokResponse:
+        """Search Antagning.se (`svenska`), UniversityAdmissions.se (`english`), or both."""
+        targets = self._target_languages(site)
+        pairs = await asyncio.gather(
+            *(
+                self._fetch_site_response(
+                    t,
+                    query=query,
+                    semester=semester,
+                    filters=filters,
+                    sort=sort,
+                    page=page,
+                    all_pages=all_pages,
+                    max_pages=max_pages,
+                    keep_pages=keep_pages,
+                    request=request,
+                )
+                for t in targets
+            )
+        )
+        return MultiSiteSokResponse.model_validate(dict(pairs))
+
+    sok_sites = search_sites
+
+    async def find_terminer(
+        self, query: str = "", *, language: SiteLanguage | None = None
+    ) -> list[Termin]:
         """Return semesters matching a semester ID or description."""
-        return match_terminer((await self.get_terminer()).terminer, query)
+        return match_terminer((await self.get_terminer(language=language)).terminer, query)
 
     find_semesters = find_terminer
 
-    async def resolve_termin(self, query: str) -> Termin:
-        """Resolve a single semester by ID (`'30'`) or description (`'Autumn 2027'`)."""
-        return resolve_termin((await self.get_terminer()).terminer, query)
+    async def resolve_termin(
+        self, query: str, *, language: SiteLanguage | None = None, fallback_other: bool = True
+    ) -> Termin:
+        """Resolve a semester by ID or description, optionally falling back to the sibling site."""
+        primary = language or self.language
+        try:
+            return resolve_termin((await self.get_terminer(language=primary)).terminer, query)
+        except ResolutionError:
+            if not fallback_other:
+                raise
+            return resolve_termin(
+                (await self.get_terminer(language=self._sibling_language(primary))).terminer,
+                query,
+            )
 
     resolve_semester = resolve_termin
 
-    async def find_larosaten(self, query: str = "") -> list[Larosate]:
+    async def find_larosaten(
+        self, query: str = "", *, language: SiteLanguage | None = None
+    ) -> list[Larosate]:
         """Return universities matching a code (`'lu'`) or name (`'Lund University'`)."""
-        return match_larosaten((await self.get_larosaten()).larosaten, query)
+        return match_larosaten((await self.get_larosaten(language=language)).larosaten, query)
 
     find_universities = find_larosaten
 
-    async def resolve_larosate(self, query: str) -> Larosate:
-        """Resolve a single university by code or name."""
-        return resolve_larosate((await self.get_larosaten()).larosaten, query)
+    async def resolve_larosate(
+        self, query: str, *, language: SiteLanguage | None = None, fallback_other: bool = True
+    ) -> Larosate:
+        """Resolve a university by code or name, optionally falling back to the sibling site."""
+        primary = language or self.language
+        try:
+            return resolve_larosate((await self.get_larosaten(language=primary)).larosaten, query)
+        except ResolutionError:
+            if not fallback_other:
+                raise
+            return resolve_larosate(
+                (await self.get_larosaten(language=self._sibling_language(primary))).larosaten,
+                query,
+            )
 
     resolve_university = resolve_larosate
 
-    async def find_examina(self, query: str = "") -> list[Examen]:
+    async def find_examina(
+        self, query: str = "", *, language: SiteLanguage | None = None
+    ) -> list[Examen]:
         """Return degree types matching a code or name."""
-        return match_examina((await self.get_examina()).examina, query)
+        return match_examina((await self.get_examina(language=language)).examina, query)
 
     find_degrees = find_examina
 
-    async def resolve_examen(self, query: str) -> Examen:
-        """Resolve a single degree type by code or name."""
-        return resolve_examen((await self.get_examina()).examina, query)
+    async def resolve_examen(
+        self, query: str, *, language: SiteLanguage | None = None, fallback_other: bool = True
+    ) -> Examen:
+        """Resolve a degree type by code or name, optionally falling back to the sibling site."""
+        primary = language or self.language
+        try:
+            return resolve_examen((await self.get_examina(language=primary)).examina, query)
+        except ResolutionError:
+            if not fallback_other:
+                raise
+            return resolve_examen(
+                (await self.get_examina(language=self._sibling_language(primary))).examina,
+                query,
+            )
 
     resolve_degree = resolve_examen
 
-    async def find_amnen(self, query: str = "") -> list[Amne]:
+    async def find_amnen(
+        self, query: str = "", *, language: SiteLanguage | None = None
+    ) -> list[Amne]:
         """Return flattened subject nodes matching `query`."""
-        return match_amnen(await self.get_amnen(), query)
+        return match_amnen(await self.get_amnen(language=language), query)
 
     find_subjects = find_amnen

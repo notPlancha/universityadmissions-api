@@ -25,8 +25,9 @@ def _ranked_matches(
         return list(items), list(items)
     q_low = q.lower()
     word_re = re.compile(rf"(?<!\w){re.escape(q)}(?!\w)", re.IGNORECASE)
+    prefix_re = re.compile(rf"(?<!\w){re.escape(q)}", re.IGNORECASE)
 
-    tiers: list[list[T]] = [[], [], [], []]
+    tiers: list[list[T]] = [[], [], [], [], []]
     for item in items:
         code = get_code(item).strip()
         name = get_name(item).strip()
@@ -40,8 +41,10 @@ def _ranked_matches(
             tiers[1].append(item)
         elif word_re.search(name):
             tiers[2].append(item)
-        elif q_low in name_low or q_low in code_low:
+        elif prefix_re.search(name):
             tiers[3].append(item)
+        elif q_low in name_low or q_low in code_low:
+            tiers[4].append(item)
 
     seen: set[int] = set()
     all_matches: list[T] = []
