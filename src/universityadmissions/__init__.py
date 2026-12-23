@@ -1,3 +1,82 @@
-"""Python API wrapper for UniversityAdmissions.se."""
+"""Python API wrapper for UniversityAdmissions.se public course and programme endpoints."""
+
+from universityadmissions.client import (
+    AsyncUniversityAdmissionsClient,
+    UniversityAdmissionsClient,
+)
+from universityadmissions.enums import (
+    EducationLevel,
+    InstructionLanguage,
+    SiteLanguage,
+    SortOrder,
+    StudyPace,
+    TeachingForm,
+    TeachingTime,
+)
+from universityadmissions.exceptions import (
+    APIError,
+    DecodeError,
+    QueueItError,
+    UniversityAdmissionsError,
+)
+from universityadmissions.models import (
+    Amne,
+    Anmalningsalternativ,
+    Antagningsomgang,
+    Examen,
+    ExaminaResponse,
+    Forkunskapskrav,
+    Land,
+    Larosate,
+    LarosatenResponse,
+    SettingsResponse,
+    SokFilter,
+    SokForslagItem,
+    SokForslagRequest,
+    SokForslagResponse,
+    SokRequest,
+    SokResponse,
+    SokResultatItem,
+    Termin,
+    TerminerResponse,
+    UAModel,
+)
 
 __version__ = "0.1.0"
+
+__all__ = [
+    "APIError",
+    "Amne",
+    "Anmalningsalternativ",
+    "Antagningsomgang",
+    "AsyncUniversityAdmissionsClient",
+    "DecodeError",
+    "EducationLevel",
+    "Examen",
+    "ExaminaResponse",
+    "Forkunskapskrav",
+    "InstructionLanguage",
+    "Land",
+    "Larosate",
+    "LarosatenResponse",
+    "QueueItError",
+    "SettingsResponse",
+    "SiteLanguage",
+    "SokFilter",
+    "SokForslagItem",
+    "SokForslagRequest",
+    "SokForslagResponse",
+    "SokRequest",
+    "SokResponse",
+    "SokResultatItem",
+    "SortOrder",
+    "StudyPace",
+    "TeachingForm",
+    "TeachingTime",
+    "Termin",
+    "TerminerResponse",
+    "UAModel",
+    "UniversityAdmissionsClient",
+    "UniversityAdmissionsError",
+    "__version__",
+]
