@@ -16,6 +16,7 @@ from universityadmissions.models.reference import (
 from universityadmissions.models.search import (
     Anmalningsalternativ,
     Forkunskapskrav,
+    MultiSiteSokResponse,
     SokFilter,
     SokForslagItem,
     SokForslagRequest,
@@ -35,6 +36,7 @@ __all__ = [
     "Land",
     "Larosate",
     "LarosatenResponse",
+    "MultiSiteSokResponse",
     "SettingsResponse",
     "SokFilter",
     "SokForslagItem",

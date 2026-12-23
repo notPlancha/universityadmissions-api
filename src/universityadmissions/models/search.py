@@ -781,3 +781,21 @@ class SokForslagResponse(UAModel):
     def titles(self) -> list[SokForslagItem]:
         """English alias for `titlar`."""
         return self.titlar
+
+
+class MultiSiteSokResponse(UAModel):
+    """Combined search response keyed by `'svenska'` and `'english'`."""
+
+    svenska: SokResponse | None = Field(
+        default=None,
+        validation_alias=AliasChoices("svenska", "svenksa", "swedish", "antagning"),
+    )
+    english: SokResponse | None = Field(
+        default=None,
+        validation_alias=AliasChoices("english", "universityadmissions"),
+    )
+
+    @property
+    def swedish(self) -> SokResponse | None:
+        """English alias for `svenska`."""
+        return self.svenska

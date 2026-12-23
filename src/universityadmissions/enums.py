@@ -12,6 +12,42 @@ class SiteLanguage(StrEnum):
     SV = "sv"
 
 
+class SearchSite(StrEnum):
+    """Target portal selection for multi-site search."""
+
+    ANTAGNING = "antagning"
+    UNIVERSITYADMISSIONS = "universityadmissions"
+    BOTH = "both"
+
+    @classmethod
+    def normalize(cls, value: SearchSite | str) -> SearchSite:
+        """Normalize site names and common abbreviations to a `SearchSite`."""
+        if isinstance(value, cls):
+            return value
+        key = value.strip().lower()
+        mapping = {
+            "antagning": cls.ANTAGNING,
+            "antagning.se": cls.ANTAGNING,
+            "antign": cls.ANTAGNING,
+            "sv": cls.ANTAGNING,
+            "se": cls.ANTAGNING,
+            "svenska": cls.ANTAGNING,
+            "universityadmissions": cls.UNIVERSITYADMISSIONS,
+            "universityadmissions.se": cls.UNIVERSITYADMISSIONS,
+            "ua": cls.UNIVERSITYADMISSIONS,
+            "en": cls.UNIVERSITYADMISSIONS,
+            "intl": cls.UNIVERSITYADMISSIONS,
+            "english": cls.UNIVERSITYADMISSIONS,
+            "both": cls.BOTH,
+            "all": cls.BOTH,
+        }
+        if key in mapping:
+            return mapping[key]
+        raise ValueError(
+            f"Unsupported site {value!r}; expected antagning, universityadmissions, or both"
+        )
+
+
 class SortOrder(StrEnum):
     """Sort options accepted by `/api/sok` (`sortering`)."""
 
