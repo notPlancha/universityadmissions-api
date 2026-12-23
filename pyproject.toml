@@ -1,0 +1,34 @@
+[project]
+name = "universityadmissions"
+version = "0.1.0"
+description = "Python API wrapper for UniversityAdmissions.se (courses, programmes, and search catalog)"
+readme = "README.md"
+authors = [
+    { name = "notPlancha", email = "31565873+notPlancha@users.noreply.github.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.29.0",
+    "pydantic>=2.14.4",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ty.environment]
+python-version = "3.11"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+    "ty>=1.5.0",
+]

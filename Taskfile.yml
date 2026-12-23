@@ -1,0 +1,28 @@
+version: '3'
+
+tasks:
+  default:
+    desc: List available tasks
+    silent: true
+    cmds:
+      - task --list
+
+  lint:
+    desc: Run ruff linter
+    cmds:
+      - uv run ruff check .
+
+  fmt:
+    desc: Format code with ruff
+    cmds:
+      - uv run ruff format .
+
+  check:
+    desc: Run ty type checker
+    cmds:
+      - uv run ty check src/
+
+  test:
+    desc: Run pytest test suite
+    cmds:
+      - uv run pytest
