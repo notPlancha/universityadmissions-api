@@ -11,14 +11,14 @@ Python API wrapper and CLI for [Antagning.se](https://www.antagning.se) and [Uni
 Run directly with `uvx` without installing globally:
 
 ```powershell
-# Default: searches Antagning.se ("svenska")
-uvx --from C:\Users\monica\universityadmissions-api ua search --university "Lund University" --semester "Autumn 2027" --all --json
+# Default: searches Antagning.se ("svenska") directly from GitHub
+uvx --from git+https://github.com/notPlancha/universityadmissions-api ua search --university "Lund University" --semester "Autumn 2027" --all --json
 
 # Search UniversityAdmissions.se ("english")
-uvx --from C:\Users\monica\universityadmissions-api ua search --site universityadmissions --university lu -s "Autumn 2027" --all --json
+uvx --from git+https://github.com/notPlancha/universityadmissions-api ua search --site universityadmissions --university lu -s "Autumn 2027" --all --json
 
 # Search both portals ("svenska" and "english" top-level keys) and save to file
-uvx --from C:\Users\monica\universityadmissions-api ua search --site both --university lu -s "Autumn 2027" --all -o lund_ht27_both.json
+uvx --from git+https://github.com/notPlancha/universityadmissions-api ua search --site both --university lu -s "Autumn 2027" --all -o lund_ht27_both.json
 ```
 
 ## Python Usage
