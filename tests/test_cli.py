@@ -147,7 +147,7 @@ def test_cli_reference_commands(mock_cli: None) -> None:
 
 def test_cli_search_all_and_output(mock_cli: None, tmp_path: Path) -> None:
     out_file = tmp_path / "lund.json"
-    # Default site is antagning ("svenska"), even with English semester/university names
+    # Default site is antagning, even with English semester/university names
     res = runner.invoke(
         cli.app,
         [
@@ -164,13 +164,13 @@ def test_cli_search_all_and_output(mock_cli: None, tmp_path: Path) -> None:
     )
     assert res.exit_code == 0
     parsed = json.loads(res.stdout)
-    assert list(parsed.keys()) == ["svenska"]
-    assert parsed["svenska"]["sokresultatItems"][0]["anmalningsalternativ"]["anmalningskod"] == (
+    assert list(parsed.keys()) == ["antagning"]
+    assert parsed["antagning"]["sokresultatItems"][0]["anmalningsalternativ"]["anmalningskod"] == (
         "IKHT27-LU-80400"
     )
     assert json.loads(out_file.read_text(encoding="utf-8")) == parsed
 
-    # --site both returns both "svenska" and "english" top-level keys
+    # --site both returns both "antagning" and "universityadmissions" top-level keys
     res_both = runner.invoke(
         cli.app,
         [
@@ -186,13 +186,13 @@ def test_cli_search_all_and_output(mock_cli: None, tmp_path: Path) -> None:
     )
     assert res_both.exit_code == 0
     parsed_both = json.loads(res_both.stdout)
-    assert set(parsed_both.keys()) == {"svenska", "english"}
-    assert parsed_both["svenska"]["sokresultatItems"][0]["anmalningsalternativ"]["titel"] == (
+    assert set(parsed_both.keys()) == {"antagning", "universityadmissions"}
+    assert parsed_both["antagning"]["sokresultatItems"][0]["anmalningsalternativ"]["titel"] == (
         "Kandidatprogram i ekonomi och samhälle"
     )
-    assert parsed_both["english"]["sokresultatItems"][0]["anmalningsalternativ"]["titel"] == (
-        "Bachelor Programme in Economy and Society"
-    )
+    assert parsed_both["universityadmissions"]["sokresultatItems"][0]["anmalningsalternativ"][
+        "titel"
+    ] == ("Bachelor Programme in Economy and Society")
 
 
 def test_cli_unknown_university_exits_nonzero(mock_cli: None) -> None:

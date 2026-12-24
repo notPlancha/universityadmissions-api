@@ -55,7 +55,7 @@ def test_live_reference_and_search() -> None:
             semester="30",
             filters=SokFilter.from_english(universities=["lu"]),
         )
-        assert both.svenska is not None
-        assert both.english is not None
-        assert both.svenska.total_hits > 0
-        assert both.english.total_hits > 0
+        assert both.antagning is not None
+        assert both.universityadmissions is not None
+        assert both.antagning.total_hits > 0
+        assert both.universityadmissions.total_hits > 0

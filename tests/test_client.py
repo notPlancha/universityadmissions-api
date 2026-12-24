@@ -268,27 +268,27 @@ def test_multi_site_search_default_and_both() -> None:
     ):
         assert client.language == SiteLanguage.SV
 
-        # Default site = Antagning ("svenska")
+        # Default site = Antagning ("antagning")
         default_res = client.search_sites("python")
         assert isinstance(default_res, MultiSiteSokResponse)
         dumped_default = default_res.model_dump(exclude_none=True)
-        assert list(dumped_default.keys()) == ["svenska"]
-        assert dumped_default["svenska"]["sokresultatItems"][0]["anmalningsalternativ"][
+        assert list(dumped_default.keys()) == ["antagning"]
+        assert dumped_default["antagning"]["sokresultatItems"][0]["anmalningsalternativ"][
             "titel"
         ] == ("Svensk kurs")
 
-        # English only
+        # UniversityAdmissions only
         en_res = client.search_sites("python", site=SearchSite.UNIVERSITYADMISSIONS)
         dumped_en = en_res.model_dump(exclude_none=True)
-        assert list(dumped_en.keys()) == ["english"]
-        assert dumped_en["english"]["sokresultatItems"][0]["anmalningsalternativ"]["titel"] == (
-            "English course"
-        )
+        assert list(dumped_en.keys()) == ["universityadmissions"]
+        assert dumped_en["universityadmissions"]["sokresultatItems"][0]["anmalningsalternativ"][
+            "titel"
+        ] == ("English course")
 
         # Both sites with all_pages=True
         both_res = client.search_sites("python", site="both", all_pages=True)
         dumped_both = both_res.model_dump(exclude_none=True)
-        assert set(dumped_both.keys()) == {"svenska", "english"}
+        assert set(dumped_both.keys()) == {"antagning", "universityadmissions"}
 
     async def run_async() -> None:
         async_transport = httpx.MockTransport(multi_handler)
@@ -297,9 +297,9 @@ def test_multi_site_search_default_and_both() -> None:
             AsyncUniversityAdmissionsClient(http_client=raw_async) as aclient,
         ):
             res = await aclient.search_sites("python", site=SearchSite.BOTH, all_pages=True)
-            assert res.svenska is not None
-            assert res.english is not None
-            assert res.svenska.items[0].offering.title == "Svensk kurs"
-            assert res.english.items[0].offering.title == "English course"
+            assert res.antagning is not None
+            assert res.universityadmissions is not None
+            assert res.antagning.items[0].offering.title == "Svensk kurs"
+            assert res.universityadmissions.items[0].offering.title == "English course"
 
     asyncio.run(run_async())
