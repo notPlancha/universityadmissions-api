@@ -97,6 +97,7 @@ class TeachingTime(StrEnum):
 class EducationLevel(StrEnum):
     """Education level codes returned in `anmalningsalternativ.utbildningsniva`."""
 
-    PREPARATORY = "forutbildning"
+    PREPARATORY = "forutb"
     BACHELOR = "grund"
     MASTER = "adv"
+    BACHELOR_AND_MASTER = "grundadv"
