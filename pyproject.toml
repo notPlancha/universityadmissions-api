@@ -1,6 +1,6 @@
 [project]
 name = "universityadmissions"
-version = "0.1.0"
+version = "0.2.0"
 description = "Python API wrapper for UniversityAdmissions.se (courses, programmes, and search catalog)"
 readme = "README.md"
 license = "MIT"
