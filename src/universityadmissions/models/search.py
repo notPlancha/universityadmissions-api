@@ -462,7 +462,7 @@ class Anmalningsalternativ(UAModel):
     def credits_value(self) -> float | None:
         """Numeric credit value parsed from `poang`, if valid."""
         try:
-            return float(self.poang)
+            return float(self.poang.replace(",", "."))
         except ValueError:
             return None
 
@@ -784,18 +784,13 @@ class SokForslagResponse(UAModel):
 
 
 class MultiSiteSokResponse(UAModel):
-    """Combined search response keyed by `'svenska'` and `'english'`."""
+    """Combined search response keyed by `'antagning'` and `'universityadmissions'`."""
 
-    svenska: SokResponse | None = Field(
+    antagning: SokResponse | None = Field(
         default=None,
-        validation_alias=AliasChoices("svenska", "svenksa", "swedish", "antagning"),
+        validation_alias=AliasChoices("antagning", "svenska", "svenksa", "swedish"),
     )
-    english: SokResponse | None = Field(
+    universityadmissions: SokResponse | None = Field(
         default=None,
-        validation_alias=AliasChoices("english", "universityadmissions"),
+        validation_alias=AliasChoices("universityadmissions", "english"),
     )
-
-    @property
-    def swedish(self) -> SokResponse | None:
-        """English alias for `svenska`."""
-        return self.svenska

@@ -231,7 +231,7 @@ def search(
         SearchSite,
         typer.Option(
             "--site",
-            help="Portal to search: antagning (svenska), universityadmissions (english), or both.",
+            help="Portal to search: antagning, universityadmissions, or both.",
         ),
     ] = SearchSite.ANTAGNING,
     semester: Annotated[
@@ -338,7 +338,7 @@ def search(
         if not as_json:
             total_items = sum(
                 len(resp.sokresultatItems)
-                for resp in (multi_resp.svenska, multi_resp.english)
+                for resp in (multi_resp.antagning, multi_resp.universityadmissions)
                 if resp is not None
             )
             console.print(f"Wrote {total_items} items across {list(payload_out)} to {output}")
@@ -347,10 +347,12 @@ def search(
         _print_json(payload_out)
         return
 
-    if multi_resp.svenska is not None:
-        _render_results_table("svenska (Antagning.se)", multi_resp.svenska)
-    if multi_resp.english is not None:
-        _render_results_table("english (UniversityAdmissions.se)", multi_resp.english)
+    if multi_resp.antagning is not None:
+        _render_results_table("antagning (Antagning.se)", multi_resp.antagning)
+    if multi_resp.universityadmissions is not None:
+        _render_results_table(
+            "universityadmissions (UniversityAdmissions.se)", multi_resp.universityadmissions
+        )
 
 
 def main() -> None:

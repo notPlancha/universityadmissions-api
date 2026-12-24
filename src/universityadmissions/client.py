@@ -443,10 +443,10 @@ class UniversityAdmissionsClient(_BaseUAClient):
         keep_pages: bool = True,
         request: SokRequest | None = None,
     ) -> MultiSiteSokResponse:
-        """Search Antagning.se (`svenska`), UniversityAdmissions.se (`english`), or both."""
+        """Search Antagning.se (`antagning`), UniversityAdmissions.se (`universityadmissions`), or both."""
         results: dict[str, SokResponse] = {}
         for target in self._target_languages(site):
-            key = "svenska" if target == SiteLanguage.SV else "english"
+            key = "antagning" if target == SiteLanguage.SV else "universityadmissions"
             if all_pages:
                 pages = list(
                     self.iter_search_pages(
@@ -826,7 +826,7 @@ class AsyncUniversityAdmissionsClient(_BaseUAClient):
         keep_pages: bool,
         request: SokRequest | None,
     ) -> tuple[str, SokResponse]:
-        key = "svenska" if target == SiteLanguage.SV else "english"
+        key = "antagning" if target == SiteLanguage.SV else "universityadmissions"
         if all_pages:
             pages = [
                 p
@@ -867,7 +867,7 @@ class AsyncUniversityAdmissionsClient(_BaseUAClient):
         keep_pages: bool = True,
         request: SokRequest | None = None,
     ) -> MultiSiteSokResponse:
-        """Search Antagning.se (`svenska`), UniversityAdmissions.se (`english`), or both."""
+        """Search Antagning.se (`antagning`), UniversityAdmissions.se (`universityadmissions`), or both."""
         targets = self._target_languages(site)
         pairs = await asyncio.gather(
             *(
